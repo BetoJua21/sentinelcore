@@ -4,6 +4,7 @@ import com.robertojuarez.sentinelcore.model.AccessLog;
 import com.robertojuarez.sentinelcore.model.User;
 import com.robertojuarez.sentinelcore.repository.AccessLogRepository;
 import com.robertojuarez.sentinelcore.service.UserService;
+import com.robertojuarez.sentinelcore.service.PortalUpdates;
 import org.springframework.stereotype.Component;
 import com.robertojuarez.sentinelcore.dto.AccessResponse;
 
@@ -15,11 +16,13 @@ public class AccessFacade {
 
     private final UserService userService;
     private final AccessLogRepository accessLogRepository;
+    private final PortalUpdates updates;
 
-    public AccessFacade(UserService userService, AccessLogRepository accessLogRepository)
+    public AccessFacade(UserService userService, AccessLogRepository accessLogRepository, PortalUpdates updates)
     {
         this.userService = userService;
         this.accessLogRepository = accessLogRepository;
+        this.updates = updates;
     }
 
     public AccessResponse evaluatedAccess(String rfidUid)
@@ -47,6 +50,7 @@ public class AccessFacade {
         );
 
         accessLogRepository.save(accessLog);
+        updates.publish("access");
 
         return new AccessResponse(granted,message);
 

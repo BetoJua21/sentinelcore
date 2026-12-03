@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="es-MX" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SentinelCore | Configuración</title>
+    <link rel="stylesheet" th:href="@{/css/dashboard.css}">
+</head>
+<body>
+<div class="layout">
+    <aside th:replace="~{sidebar :: menu('settings')}"></aside>
+    <main class="main" data-live="access" th:data-live-url="@{/ws/portal}">
+        <header class="topbar"><h1>Configuración</h1></header>
+        <p role="status" class="access-granted" th:if="${success}" th:text="${success}"></p>
+        <p role="alert" class="access-denied" th:if="${error}" th:text="${error}"></p>
+        <div class="content-grid">
+            <section class="panel">
+                <header class="panel-heading"><h2>Configuración general</h2></header>
+                <form class="access-filters" th:action="@{/settings}" method="post">
+                    <label class="filter-field">Instalación
+                        <input name="facility" required maxlength="120" th:value="${general.facility}">
+                    </label>
+                    <label class="filter-field">Organización
+                        <input name="organization" required maxlength="120" th:value="${general.organization}">
+                    </label>
+                    <label class="filter-field">Zona horaria
+                        <select name="timezone" required>
+                            <option th:each="zone : ${zones}" th:value="${zone}" th:text="${zone == 'America/Mexico_City' ? 'Ciudad de México (CDMX)' : zone}"
+                                    th:selected="${zone == general.timezone}"></option>
+                        </select>
+                    </label>
+                    <label class="filter-field">Capacidad estimada de accesos diarios
+                        <input name="capacity" type="number" min="1" max="1000000" required th:value="${general.capacity}">
+                    </label>
+                    <button class="filter-button">Guardar configuración</button>
+                </form>
+            </section>
+            <section class="panel">
+                <header class="panel-heading"><h2>Seguridad</h2></header>
+                <form class="access-filters" th:action="@{/settings/password}" method="post" id="password-form">
+                    <label class="filter-field">Contraseña actual
+                        <input type="password" name="current" required autocomplete="current-password">
+                    </label>
+                    <label class="filter-field">Contraseña nueva
+                        <input type="password" name="password" required autocomplete="new-password">
+                    </label>
+                    <label class="filter-field">Confirmar contraseña nueva
+                        <input type="password" name="confirmation" required autocomplete="new-password">
+                    </label>
+                    <button class="filter-button">Cambiar contraseña</button>
+                </form>
+                <p id="password-result" role="status"></p>
+            </section>
+        </div>
+        <section class="panel">
+            <header class="panel-heading"><h2>Información del sistema</h2></header>
+            <div class="system-row"><strong>SentinelCore</strong><span th:text="${version ?: '0.0.1-SNAPSHOT'}"></span></div>
+            <div class="system-row"><strong>Backend</strong><span th:text="${backend}"></span></div>
+            <div class="system-row"><strong>MongoDB</strong><span th:text="${mongoStatus}"></span></div>
+            <div class="system-row"><strong>Hardware del proyecto</strong><span>ESP32 · MFRC522</span></div>
+            <div class="system-row"><strong>Conexión RFID en tiempo real</strong><span>Sin telemetría de conexión</span></div>
+            <div class="system-row" id="last-attempt" data-live-section><strong th:text="|Último intento registrado (${general.timezoneLabel()})|">Último intento registrado</strong><span th:text="${latest ?: 'Sin actividad disponible'}"></span></div>
+        </section>
+    </main>
+</div>
+<script th:src="@{/js/settings.js}"></script>
+<script th:src="@{/js/portal-live.js}"></script>
+</body>
+</html>

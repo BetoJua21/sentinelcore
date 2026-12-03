@@ -1,6 +1,6 @@
 
 <!DOCTYPE html>
-<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<html lang="es-MX" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,50 +10,9 @@
 <body>
 
 <div class="layout">
-    <aside class="sidebar">
-        <div class="brand">
-            <span class="brand-icon">◆</span>
-            <span>Sentinel<span class="accent">Core</span></span>
-        </div>
+    <aside th:replace="~{sidebar :: menu('dashboard')}"></aside>
 
-        <div class="menu-label">GENERAL</div>
-
-        <nav>
-            <a class="nav-link active" th:href="@{/dashboard}">
-                ▦ &nbsp; Dashboard
-            </a>
-
-            <a class="nav-link" th:href="@{/accesses}">
-                ◉ &nbsp; Accesos
-            </a>
-
-            <a class="nav-link" th:href="@{/users}">
-                ♙ &nbsp; Usuarios
-            </a>
-
-            <a class="nav-link" th:href="@{/reports}">
-                ▤ &nbsp; Reportes
-            </a>
-        </nav>
-
-        <div class="menu-label">SISTEMA</div>
-
-        <nav>
-            <a class="nav-link" href="#">
-                ⚙ &nbsp; Configuración
-            </a>
-        </nav>
-
-        <div class="sidebar-footer">
-            <div class="avatar">A</div>
-            <div>
-                <strong>Administrador</strong>
-                <small>Panel de control</small>
-            </div>
-        </div>
-    </aside>
-
-    <main class="main">
+    <main class="main" data-live="access" th:data-live-url="@{/ws/portal}">
         <header class="topbar">
             <div>
                 <p class="eyebrow">PANEL DE ADMINISTRACIÓN</p>
@@ -69,7 +28,7 @@
             </div>
         </header>
 
-        <section class="stats">
+        <section class="stats" id="dashboard-stats" data-live-section>
             <article class="stat-card">
                 <span class="stat-label">Usuarios registrados</span>
                 <strong th:text="${totalUsers}">0</strong>
@@ -106,14 +65,14 @@
                         </p>
                     </div>
 
-                    <span class="tag">Últimos 7 días</span>
+                    <span class="tag" th:text="|Últimos 7 días · ${general.timezoneLabel()}|">Últimos 7 días</span>
                 </div>
 
                 <div class="chart-container">
                     <canvas id="accessChart"></canvas>
                 </div>
 
-                <div id="accessChartData"
+                <div id="accessChartData" data-live-section
                      th:attr="data-labels=${chartLabels},
                               data-dates=${chartDates},
                               data-granted=${grantedCounts},
@@ -147,7 +106,7 @@
             </article>
         </section>
 
-        <section class="panel table-panel">
+        <section class="panel table-panel" id="recent-accesses" data-live-section>
             <div class="panel-heading">
                 <div>
                     <h2>Accesos recientes</h2>
@@ -162,7 +121,7 @@
                     <thead>
                     <tr>
                         <th>RFID</th>
-                        <th>Fecha y hora (UTC)</th>
+                        <th th:text="|Fecha y hora (${general.timezoneLabel()})|">Fecha y hora</th>
                         <th>Estado</th>
                         <th>Mensaje</th>
                     </tr>
@@ -172,7 +131,7 @@
                     <tr th:each="log : ${recentLogs}">
                         <td th:text="${log.rfidUid}"></td>
 
-                        <td th:text="${log.timestamp}"></td>
+                        <td th:text="${general.format(log.timestamp)}"></td>
 
                         <td>
                                 <span
@@ -199,5 +158,6 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
 <script th:src="@{/js/dashboard.js}"></script>
 
+<script th:src="@{/js/portal-live.js}"></script>
 </body>
 </html>

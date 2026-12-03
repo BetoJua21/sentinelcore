@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="es-MX" xmlns:th="http://www.thymeleaf.org">
+<body>
+<aside class="sidebar" th:fragment="menu(active)">
+    <div class="brand"><span class="brand-icon">◆</span><span>Sentinel<span class="accent">Core</span></span></div>
+    <div class="menu-label">GENERAL</div>
+    <nav>
+        <a class="nav-link" th:classappend="${active == 'dashboard' ? 'active' : ''}" th:href="@{/dashboard}">▦ &nbsp; Dashboard</a>
+        <a class="nav-link" th:classappend="${active == 'accesses' ? 'active' : ''}" th:href="@{/accesses}">◉ &nbsp; Accesos</a>
+        <a class="nav-link" th:classappend="${active == 'users' ? 'active' : ''}" th:href="@{/users}">♙ &nbsp; Usuarios</a>
+        <a class="nav-link" th:classappend="${active == 'reports' ? 'active' : ''}" th:href="@{/reports}">▤ &nbsp; Reportes</a>
+    </nav>
+    <div class="menu-label">SISTEMA</div>
+    <nav>
+        <a class="nav-link" th:classappend="${active == 'intelligence' ? 'active' : ''}" th:href="@{/intelligence}">◈ &nbsp; Inteligencia Artificial</a>
+        <a class="nav-link" th:classappend="${active == 'settings' ? 'active' : ''}" th:href="@{/settings}">⚙ &nbsp; Configuración</a>
+    </nav>
+    <div class="sidebar-footer">
+        <div class="avatar">A</div>
+        <div><strong>Administrador</strong><small>Panel de control</small></div>
+    </div>
+</aside>
+</body>
+</html>

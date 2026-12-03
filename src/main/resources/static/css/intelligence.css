@@ -1,0 +1,11 @@
+.ai-section { margin-block: 20px; }
+.ai-section .panel-heading { flex-wrap: wrap; gap: 12px; }
+.ai-section .stats { grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); }
+.ai-section .stats > div { min-width: 0; }
+.ai-section h3 { margin-top: 1.5rem; }
+.ai-section .muted { margin-block: 1rem; }
+.ai-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 18px; }
+.ai-risk { font-weight: 700; }
+.ai-risk-bajo { color: #047857; }
+.ai-risk-medio { color: #92400e; }
+.ai-risk-alto { color: #b91c1c; }

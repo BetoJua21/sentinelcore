@@ -1,9 +1,11 @@
 
 <!DOCTYPE html>
-<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<html lang="es-MX" xmlns:th="http://www.thymeleaf.org">
 
 <head>
     <meta charset="UTF-8">
+    <meta name="csrf-token" th:content="${_csrf.token}">
+    <meta name="csrf-header" th:content="${_csrf.headerName}">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Usuarios | SentinelCore</title>
     <link rel="stylesheet" th:href="@{/css/dashboard.css}">
@@ -13,48 +15,9 @@
 
 <div class="layout">
 
-    <aside class="sidebar">
+    <aside th:replace="~{sidebar :: menu('users')}"></aside>
 
-        <div class="brand">
-            <span class="brand-icon">◆</span> SentinelCore
-        </div>
-
-        <div class="menu-label">MENÚ PRINCIPAL</div>
-
-        <nav>
-            <a class="nav-link" th:href="@{/dashboard}">
-                Dashboard
-            </a>
-
-            <a class="nav-link" th:href="@{/accesses}">
-                Accesos
-            </a>
-
-            <a class="nav-link active" th:href="@{/users}">
-                Usuarios
-            </a>
-
-            <a class="nav-link" th:href="@{/reports}">
-                Reports
-            </a>
-
-            <a class="nav-link" href="#">
-                Configuración
-            </a>
-        </nav>
-
-        <div class="sidebar-footer">
-            <div class="avatar">SC</div>
-
-            <div>
-                <strong>SentinelCore</strong>
-                <small>Panel de administración</small>
-            </div>
-        </div>
-
-    </aside>
-
-    <main class="main">
+    <main class="main" data-live="rfid" th:data-live-url="@{/ws/portal}">
 
         <header class="topbar">
 
@@ -314,5 +277,6 @@
 <script th:src="@{/js/users.js}"></script>
 <script th:src="@{/js/rfid-registration.js}"></script>
 
+<script th:src="@{/js/portal-live.js}"></script>
 </body>
 </html>

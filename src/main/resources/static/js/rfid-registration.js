@@ -6,7 +6,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (!button || !status || !input) return;
 
-    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const waitForScan = () => new Promise(resolve => {
+        const check = event => {
+            if (event && event.type === "sentinel:update" && event.detail !== "rfid") return;
+            clearTimeout(timer);
+            document.removeEventListener("sentinel:update", check);
+            document.removeEventListener("sentinel:connected", check);
+            resolve();
+        };
+        const timer = setTimeout(check, 2000);
+        document.addEventListener("sentinel:update", check);
+        document.addEventListener("sentinel:connected", check);
+    });
 
     button.addEventListener("click", async () => {
         button.disabled = true;
@@ -15,7 +26,13 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             const startResponse = await fetch(
                 "/api/rfid/registration/start",
-                { method: "POST" }
+                {
+                    method: "POST",
+                    headers: {
+                        [document.querySelector('meta[name="csrf-header"]').content]:
+                            document.querySelector('meta[name="csrf-token"]').content
+                    }
+                }
             );
 
             if (!startResponse.ok) {
@@ -27,7 +44,7 @@ document.addEventListener("DOMContentLoaded", () => {
             let captured = false;
 
             for (let attempt = 0; attempt < 30; attempt++) {
-                await wait(2000);
+                await waitForScan();
 
                 const response = await fetch(
                     `/api/rfid/registration/status?sessionId=${encodeURIComponent(sessionId)}`

@@ -13,18 +13,21 @@ import org.springframework.web.bind.annotation.GetMapping;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import com.robertojuarez.sentinelcore.service.PortalSettings;
 import java.util.ArrayList;
 import java.util.List;
 
 @Controller
 public class DashboardController {
 
+    private final PortalSettings settings;
     private final UserRepository userRepository;
     private final AccessLogRepository accessLogRepository;
 
     public DashboardController(
             UserRepository userRepository,
-            AccessLogRepository accessLogRepository) {
+            AccessLogRepository accessLogRepository, PortalSettings settings) {
+        this.settings = settings;
         this.userRepository = userRepository;
         this.accessLogRepository = accessLogRepository;
     }
@@ -49,7 +52,9 @@ public class DashboardController {
 
         model.addAttribute("recentLogs", recentLogs);
 
-        ZoneId zone = ZoneId.of("America/Mexico_City");
+        var general = settings.general();
+        model.addAttribute("general", general);
+        ZoneId zone = general.zone();
         LocalDate today = LocalDate.now(zone);
         LocalDate startDate = today.minusDays(6);
 

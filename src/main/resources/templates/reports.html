@@ -1,6 +1,6 @@
 
 <!DOCTYPE html>
-<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<html lang="es-MX" xmlns:th="http://www.thymeleaf.org">
 
 <head>
     <meta charset="UTF-8">
@@ -13,47 +13,9 @@
 
 <div class="layout">
 
-    <aside class="sidebar">
+    <aside th:replace="~{sidebar :: menu('reports')}"></aside>
 
-        <div class="brand">
-            <span class="brand-icon">◆</span> SentinelCore
-        </div>
-
-        <div class="menu-label">MENÚ PRINCIPAL</div>
-
-        <nav>
-            <a class="nav-link" th:href="@{/dashboard}">
-                Dashboard
-            </a>
-
-            <a class="nav-link" th:href="@{/accesses}">
-                Accesos
-            </a>
-
-            <a class="nav-link" th:href="@{/users}">
-                Usuarios
-            </a>
-
-            <a class="nav-link active" th:href="@{/reports}">
-                Reportes
-            </a>
-
-            <a class="nav-link" href="#">
-                Configuración
-            </a>
-        </nav>
-
-        <div class="sidebar-footer">
-            <div class="avatar">SC</div>
-            <div>
-                <strong>SentinelCore</strong>
-                <small>Panel de administración</small>
-            </div>
-        </div>
-
-    </aside>
-
-    <main class="main">
+    <main class="main" data-live="access" th:data-live-url="@{/ws/portal}">
 
         <header class="topbar">
 
@@ -127,7 +89,7 @@
 
         </section>
 
-        <section class="stats" style="margin-top: 22px;">
+        <section class="stats" id="report-stats" data-live-section style="margin-top: 22px;">
 
             <div class="stat-card">
                 <span class="stat-label">Total de accesos</span>
@@ -149,7 +111,7 @@
 
         </section>
 
-        <section class="panel table-panel">
+        <section class="panel table-panel" id="report-results" data-live-section>
 
             <div class="panel-heading">
 
@@ -178,7 +140,7 @@
 
                     <thead>
                     <tr>
-                        <th>Fecha y hora (UTC)</th>
+                        <th th:text="|Fecha y hora (${general.timezoneLabel()})|">Fecha y hora</th>
                         <th>RFID</th>
                         <th>Resultado</th>
                         <th>Mensaje</th>
@@ -189,7 +151,7 @@
 
                     <tr th:each="log : ${logs}">
 
-                        <td th:text="${log.timestamp}">
+                        <td th:text="${general.format(log.timestamp)}">
                             Fecha
                         </td>
 
@@ -237,5 +199,6 @@
 
 </div>
 
+<script th:src="@{/js/portal-live.js}"></script>
 </body>
 </html>

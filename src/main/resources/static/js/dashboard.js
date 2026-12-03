@@ -18,12 +18,17 @@ document.addEventListener("DOMContentLoaded", () => {
             .map(item => item.trim());
     };
 
-    const labels = parseList(dataElement.dataset.labels);
-    const dates = parseList(dataElement.dataset.dates);
-    const granted = parseList(dataElement.dataset.granted).map(Number);
-    const denied = parseList(dataElement.dataset.denied).map(Number);
+    function readData() {
+        const {labels, dates, granted, denied} = document.getElementById("accessChartData").dataset;
+        return {
+            labels: parseList(labels), dates: parseList(dates),
+            granted: parseList(granted).map(Number), denied: parseList(denied).map(Number)
+        };
+    }
 
-    new Chart(canvas, {
+    let {labels, dates, granted, denied} = readData();
+
+    const chart = new Chart(canvas, {
         type: "bar",
         data: {
             labels: labels,
@@ -91,11 +96,20 @@ document.addEventListener("DOMContentLoaded", () => {
                 },
                 tooltip: {
                     callbacks: {
-                        title: items => dates[items[0].dataIndex]
+                        title: items => dates[items[0].dataIndex].split("-").reverse().join("/")
                     }
                 }
             }
         }
+    });
+
+    document.addEventListener("sentinel:sections", () => {
+        const data = readData();
+        dates = data.dates;
+        chart.data.labels = data.labels;
+        chart.data.datasets[0].data = data.granted;
+        chart.data.datasets[1].data = data.denied;
+        chart.update("none");
     });
 
     canvas.style.cursor = "pointer";

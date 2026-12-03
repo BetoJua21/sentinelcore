@@ -19,6 +19,12 @@ bin/
 
 ### IntelliJ IDEA ###
 .idea
+
+# Entorno local de Python
+.venv/
+__pycache__/
+*.pyc
+.env
 *.iws
 *.iml
 *.ipr

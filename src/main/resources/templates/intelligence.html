@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es-MX" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" th:content="${_csrf.token}">
+    <meta name="csrf-header" th:content="${_csrf.headerName}">
+    <title>SentinelCore | Inteligencia Artificial</title>
+    <link rel="stylesheet" th:href="@{/css/dashboard.css}">
+    <link rel="stylesheet" th:href="@{/css/intelligence.css}">
+</head>
+<body>
+<div class="layout">
+    <aside th:replace="~{sidebar :: menu('intelligence')}"></aside>
+    <main class="main" data-live="model" th:data-live-url="@{/ws/portal}" id="intelligence" th:data-timezone="${general.timezone}" th:data-timezone-label="${general.timezoneLabel()}" th:data-capacity="${general.capacity}">
+        <header class="topbar">
+            <div><h1>Inteligencia Artificial</h1><p id="service-status" role="status">Consultando el servicio de IA…</p></div>
+            <div class="filter-field">
+                <label for="source">Origen de los datos</label>
+                <select id="source">
+                    <option value="real">Registros reales</option>
+                    <option value="demo">Demostración · datos sintéticos</option>
+                </select>
+            </div>
+        </header>
+        <p id="demo" class="tag" hidden>Demostración con datos sintéticos</p>
+        <section class="panel ai-section">
+            <header class="panel-heading">
+                <div><h2>Predicción de afluencia</h2><p>Regresión lineal múltiple · próximos siete días</p></div>
+                <button class="filter-button" data-train="forecast">Entrenar predicción</button>
+            </header>
+            <p id="forecast-status" role="status"></p>
+            <div id="forecast-results" hidden>
+                <div class="stats" id="forecast-stats"></div>
+                <p id="forecast-metrics" class="muted"></p>
+                <div class="chart-container"><canvas id="forecast-chart" aria-label="Historial de accesos y pronóstico" role="img"></canvas></div>
+                <div class="table-wrap">
+                    <table><thead><tr><th th:text="|Fecha (${general.timezoneLabel()})|">Fecha</th><th>Accesos estimados</th><th>Demanda</th></tr></thead><tbody id="forecast-days"></tbody></table>
+                </div>
+                <p class="muted">Las cifras son estimaciones de accesos. Una persona puede registrar varios accesos. La ocupación simultánea requiere medir entradas y salidas.</p>
+            </div>
+        </section>
+        <section class="panel ai-section">
+            <header class="panel-heading">
+                <div><h2>Inteligencia de seguridad</h2><p>K-Means · ventanas de 15 minutos por tarjeta</p></div>
+                <button class="filter-button" data-train="anomalies">Entrenar anomalías</button>
+            </header>
+            <p id="anomalies-status" role="status"></p>
+            <div id="anomalies-results" hidden>
+                <div class="stats" id="anomalies-stats"></div>
+                <p id="anomalies-metrics" class="muted"></p>
+                <div class="ai-charts">
+                    <div class="chart-container"><canvas id="clusters-chart" aria-label="Proyección de grupos con PCA" role="img"></canvas></div>
+                    <div class="chart-container"><canvas id="alerts-chart" aria-label="Alertas por semana" role="img"></canvas></div>
+                </div>
+                <h3>Historial de alertas</h3>
+                <form class="access-filters" id="alert-filters">
+                    <label class="filter-field">UID<input id="alert-uid" type="search"></label>
+                    <label class="filter-field">Desde<input id="alert-from" type="date"></label>
+                    <label class="filter-field">Hasta<input id="alert-to" type="date"></label>
+                    <label class="filter-field">Riesgo
+                        <select id="alert-risk"><option value="">Todos</option><option>Bajo</option><option>Medio</option><option>Alto</option></select>
+                    </label>
+                    <button class="filter-button">Filtrar</button>
+                    <button class="filter-button" type="reset">Limpiar</button>
+                </form>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th th:text="|Inicio de ventana (${general.timezoneLabel()})|">Inicio de ventana</th><th>UID</th><th>Riesgo</th><th>Comportamiento</th><th>Puntuación</th><th>Explicación</th></tr></thead>
+                        <tbody id="alert-rows"></tbody>
+                    </table>
+                </div>
+                <div class="pagination">
+                    <button class="filter-button" id="prev">Anterior</button>
+                    <span id="alert-page" role="status"></span>
+                    <button class="filter-button" id="next">Siguiente</button>
+                </div>
+                <p class="muted">Las alertas señalan patrones inusuales para revisión humana. La detección no cambia los permisos de acceso.</p>
+            </div>
+        </section>
+    </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+<script th:src="@{/js/intelligence.js}"></script>
+<script th:src="@{/js/portal-live.js}"></script>
+</body>
+</html>

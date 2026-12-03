@@ -6,6 +6,7 @@ import com.robertojuarez.sentinelcore.repository.AccessLogRepository;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,7 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
+import com.robertojuarez.sentinelcore.service.PortalSettings;
 import java.util.Comparator;
 import java.util.List;
 
@@ -24,20 +25,20 @@ public class ReportsController {
 
     private final AccessLogRepository repository;
 
-    private static final ZoneId ZONE =
-            ZoneId.of("America/Mexico_City");
+    private final PortalSettings settings;
 
-    public ReportsController(AccessLogRepository repository) {
+    public ReportsController(AccessLogRepository repository, PortalSettings settings) {
+        this.settings = settings;
         this.repository = repository;
     }
 
     private List<AccessLog> getFilteredLogs(
             LocalDate startDate,
-            LocalDate endDate) {
+            LocalDate endDate, ZoneId zone) {
 
-        Instant start = startDate.atStartOfDay(ZONE).toInstant();
+        Instant start = startDate.atStartOfDay(zone).toInstant();
         Instant end = endDate.plusDays(1)
-                .atStartOfDay(ZONE).toInstant();
+                .atStartOfDay(zone).toInstant();
 
         return repository.findAccessLogsBetweenDates(start, end)
                 .stream()
@@ -48,11 +49,13 @@ public class ReportsController {
 
     @GetMapping("/reports")
     public String reports(
-            @RequestParam(required = false) LocalDate startDate,
-            @RequestParam(required = false) LocalDate endDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             Model model) {
 
-        LocalDate today = LocalDate.now(ZONE);
+        var general = settings.general();
+        model.addAttribute("general", general);
+        LocalDate today = LocalDate.now(general.zone());
 
         if (startDate == null) {
             startDate = today.minusDays(6);
@@ -71,7 +74,7 @@ public class ReportsController {
             model.addAttribute("denied", 0);
         } else {
             List<AccessLog> logs =
-                    getFilteredLogs(startDate, endDate);
+                    getFilteredLogs(startDate, endDate, general.zone());
 
             long granted = logs.stream()
                     .filter(AccessLog::isGranted)
@@ -92,26 +95,23 @@ public class ReportsController {
 
     @GetMapping("/reports/export")
     public ResponseEntity<byte[]> exportCsv(
-            @RequestParam LocalDate startDate,
-            @RequestParam LocalDate endDate) {
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
 
+        var general = settings.general();
         if (startDate.isAfter(endDate)) {
             return ResponseEntity.badRequest().build();
         }
 
         List<AccessLog> logs =
-                getFilteredLogs(startDate, endDate);
-
-        DateTimeFormatter formatter =
-                DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-                        .withZone(ZONE);
+                getFilteredLogs(startDate, endDate, general.zone());
 
         StringBuilder csv = new StringBuilder();
-        csv.append("Fecha,RFID,Resultado,Mensaje\r\n");
+        csv.append("Fecha y hora (").append(general.timezoneLabel()).append("),RFID,Resultado,Mensaje\r\n");
 
         for (AccessLog log : logs) {
             csv.append(csvEscape(
-                            formatter.format(log.getTimestamp())))
+                            general.format(log.getTimestamp())))
                     .append(",");
 
             csv.append(csvEscape(log.getRfidUid()))

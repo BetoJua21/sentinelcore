@@ -31,9 +31,9 @@ public class AccessLogService {
             String rfidUid,
             Boolean granted,
             int page,
-            int size
+            int size,
+            ZoneId zone
     ) {
-        ZoneId zone = ZoneId.of("America/Mexico_City");
         Query query = new Query();
 
         if (date != null) {

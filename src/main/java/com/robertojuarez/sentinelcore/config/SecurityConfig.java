@@ -1,3 +1,4 @@
+
 package com.robertojuarez.sentinelcore.config;
 
 import org.springframework.context.annotation.Bean;
@@ -5,11 +6,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.security.web.SecurityFilterChain;
 
 @Configuration
@@ -20,13 +19,19 @@ public class SecurityConfig {
             throws Exception {
 
         http
-                .csrf(csrf -> csrf.disable())
+                .csrf(csrf -> csrf.ignoringRequestMatchers(devicePost("/api/access/verify"), devicePost("/api/rfid/scan")))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.POST, "/api/access/verify")
-                        .permitAll()
-                        .requestMatchers("/api/users/**", "/api/logs/**")
-                        .hasRole("ADMIN")
-                        .anyRequest().authenticated()
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/access/verify",
+                                "/api/rfid/scan"
+                        ).permitAll()
+                        .requestMatchers(
+                                "/api/users/**",
+                                "/api/logs/**",
+                                "/api/rfid/registration/**"
+                        ).hasRole("ADMIN")
+                        .anyRequest().hasRole("ADMIN")
                 )
                 .httpBasic(Customizer.withDefaults());
 
@@ -38,15 +43,7 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
-    @Bean
-    public UserDetailsService userDetailsService(
-            PasswordEncoder passwordEncoder) {
-
-        return new InMemoryUserDetailsManager(
-                User.withUsername("admin")
-                        .password(passwordEncoder.encode("Prueba1234"))
-                        .roles("ADMIN")
-                        .build()
-        );
+    private RequestMatcher devicePost(String path) {
+        return request -> "POST".equals(request.getMethod()) && path.equals(request.getServletPath());
     }
 }

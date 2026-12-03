@@ -1,5 +1,9 @@
 
 document.addEventListener("DOMContentLoaded", () => {
+    const csrfHeaders = () => ({
+        [document.querySelector('meta[name="csrf-header"]').content]:
+            document.querySelector('meta[name="csrf-token"]').content
+    });
     const form = document.getElementById("userForm");
     const message = document.getElementById("userMessage");
 
@@ -16,7 +20,8 @@ document.addEventListener("DOMContentLoaded", () => {
             const response = await fetch("/api/users", {
                 method: "POST",
                 headers: {
-                    "Content-Type": "application/json"
+                    "Content-Type": "application/json",
+                    ...csrfHeaders()
                 },
                 body: JSON.stringify(user)
             });
@@ -49,7 +54,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const response = await fetch(
                 `/api/users/${encodeURIComponent(userId)}/${action}`,
                 {
-                    method: "PATCH"
+                    method: "PATCH", headers: csrfHeaders()
                 }
             );
 

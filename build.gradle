@@ -7,6 +7,13 @@ plugins {
 group = 'com.robertojuarez'
 version = '0.0.1-SNAPSHOT'
 
+def localAppData = providers.environmentVariable('LOCALAPPDATA').orNull
+def checkoutInOneDrive = projectDir.toPath().any { part -> part.toString() ==~ /(?i)OneDrive(?: - .+)?/ }
+if (localAppData && checkoutInOneDrive) {
+	def checkoutId = UUID.nameUUIDFromBytes(projectDir.absolutePath.getBytes('UTF-8'))
+	layout.buildDirectory.set(file("${localAppData}/SentinelCore/gradle-build/${checkoutId}"))
+}
+
 java {
 	toolchain {
 		languageVersion = JavaLanguageVersion.of(21)
@@ -29,6 +36,10 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-websocket-test'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('bootJar') {
+	manifest.attributes('Implementation-Version': project.version)
 }
 
 tasks.named('test') {

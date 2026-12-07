@@ -1,113 +1,92 @@
-# Python en SentinelCore para la exposición
+# Python en SentinelCore
 
-Spring Boot administra el control de accesos y el portal. Python analiza el historial de intentos para estimar los accesos concedidos por día y detectar periodos de uso de una tarjeta que se alejan del comportamiento habitual. Para seguir el código por primera vez, empieza por una petición del portal y luego sigue el registro hasta cada modelo.
+Spring Boot decide si concede un acceso y registra el intento. Python analiza ese historial cuando se solicita un entrenamiento. El proyecto usa dos modelos. La regresión estima cuántos accesos se concederán por día. K-Means identifica modos de uso poco habituales dentro de una ventana de 15 minutos.
 
-## 1. Mapa del código
+## 1. Qué hace cada archivo
 
-| Archivo | Qué hace | Dónde empezar |
-| --- | --- | --- |
-| [app.py](../ml/app.py) | Recibe solicitudes de Spring Boot, valida parámetros, consulta Atlas y guarda resultados. | `model()` |
-| [storage.py](../ml/storage.py) | Lee la URI del entorno y define los nombres de la base y las colecciones. | `connect()` |
-| [models.py](../ml/models.py) | Limpia los registros, calcula las variables, entrena y prepara las respuestas. | `train()`, luego `forecast()` y `anomalies()` |
-| [seed_demo.py](../ml/seed_demo.py) | Genera, guarda y comprueba el historial sintético. | `generate()`, `upload()` y `verify()` |
-| [requirements.txt](../ml/requirements.txt) | Declara las dependencias de Python. | Flask para HTTP, PyMongo para Atlas, Pandas para tablas, NumPy para cálculos y scikit-learn para los modelos. `threadpoolctl` limita los hilos de cálculo y `tzdata` aporta datos de zonas horarias. |
-
-## 2. Del botón de entrenamiento a la gráfica
-
-1. El navegador envía la solicitud a Spring Boot al pulsar **Entrenar predicción** o **Entrenar anomalías**. Spring lo hace con el origen elegido y la zona horaria del portal.
-2. `app.py` recibe un `POST /models/<source>/<kind>`. Los orígenes son `real` y `demo`. Los modelos son `forecast` y `anomalies`. La zona viaja en el campo `timezone` del JSON.
-3. `storage.connect()` lee `MONGODB_URI`, abre la conexión y elige `SentinelCoreDB` salvo que se configure `SENTINEL_MONGODB_DATABASE`. `SOURCES` apunta a `access_logs` para el origen real y a `ai_demo_access_logs` para el sintético.
-4. Flask lee solo los campos que usan los modelos y llama a `train()`. Para el origen real aplica un corte de 365 días. Rechaza un entrenamiento que supere 250,000 registros.
-5. Guarda el resultado en `ai_model_results` con una clave como `demo:forecast:America/Mexico_City`. Al entrenar otra vez con esa misma combinación, reemplaza la instantánea anterior. Cada modelo, origen y zona tiene su propia clave.
-6. El `POST` devuelve el resultado recién calculado. Al abrir la sección o cambiar de origen, el portal consulta las instantáneas guardadas con `GET /models/<source>/<kind>?timezone=...`. En ambos casos Spring Boot entrega los datos al navegador y Chart.js dibuja las gráficas.
-
-`health()` hace un `ping` a Atlas. `authenticate()` valida la cabecera `X-Sentinel-AI-Token` si se configuró el token opcional. `database_error()` devuelve un mensaje genérico cuando PyMongo falla. El bloqueo de entrenamiento se libera en `finally`, incluso si el modelo devuelve un error. Flask escucha en `127.0.0.1` y usa el puerto `5001` por defecto.
-
-| Respuesta | Cuándo aparece |
+| Archivo | Responsabilidad |
 | --- | --- |
-| 400 | La zona horaria falta o no es válida. |
-| 401 | El token configurado falta o no coincide. |
-| 404 | La combinación solicitada es inválida o aún no tiene un resultado guardado. |
-| 409 | Ya hay un entrenamiento en curso en el proceso de Flask. |
-| 422 | Faltan datos suficientes o se supera el límite de registros. |
-| 503 | PyMongo informa un fallo en la operación con Atlas. |
+| [app.py](../ml/app.py) | Atiende las solicitudes de Spring Boot, valida el origen y la zona horaria, llama al entrenamiento y guarda los resultados. |
+| [storage.py](../ml/storage.py) | Conecta con Atlas mediante `MONGODB_URI`. Identifica las colecciones de accesos y resultados. |
+| [models.py](../ml/models.py) | Prepara los registros, aplica los dos algoritmos y devuelve resultados listos para el portal. |
+| [seed_demo.py](../ml/seed_demo.py) | Genera y verifica la carga sintética en colecciones independientes. La demostración ya tiene sus datos guardados. |
+| [requirements.txt](../ml/requirements.txt) | Declara Flask, PyMongo, Pandas, NumPy, scikit-learn y las utilidades de hilos y zonas horarias. |
+| [test_models.py](../ml/test_models.py) | Verifica con datos en memoria el calendario, el pronóstico, las ventanas y el resultado de los tres grupos. |
 
-## 3. Preparación de los registros
+## 2. Qué pasa al pulsar Entrenar
 
-`train()` convierte el nombre de la zona a un objeto `ZoneInfo` y llama a `clean()`. Pandas recibe cuatro campos por intento.
+1. La página llama a Spring Boot. Java envía a Flask un `POST /models/<origen>/<modelo>` con la zona del portal. El origen puede ser `real` o `demo`. El modelo puede ser `forecast` o `anomalies`.
+2. Flask consulta `access_logs` para el historial real o `ai_demo_access_logs` para la demostración. Para el historial real analiza hasta 365 días. Cada solicitud admite hasta 250,000 intentos.
+3. `train()` llama a `clean()`. Esta función descarta registros inválidos, convierte el resultado a booleano y crea una columna de fecha y hora local. Un acceso a las 05:59 UTC del 2 de diciembre de 2026 corresponde a las 23:59 del 1 de diciembre en CDMX. El instante guardado en MongoDB se conserva.
+4. El modelo devuelve métricas y datos para la gráfica. Flask escribe en `ai_model_results`. Una clave como `demo:forecast:America/Mexico_City:simple-v1` separa el origen, el modelo, la zona y la versión. Las mismas colecciones de accesos sirven como entrada.
+5. Spring Boot recibe la respuesta y avisa a otras pestañas mediante WebSocket. Al abrir el portal o cambiar de origen, un `GET` recupera el último resultado guardado. Si falta, el portal ofrece entrenar para ese origen y zona.
 
-| Campo | Uso |
+`GET /health` comprueba Atlas. Flask usa el puerto local `5001` por defecto. Si se configura un token interno, valida la cabecera `X-Sentinel-AI-Token`. Si Flask se detiene, la validación RFID sigue en Spring Boot mientras Java pueda consultar Atlas.
+
+## 3. Regresión lineal múltiple
+
+**En sencillo.** Es habitual que un sábado y un lunes tengan volúmenes distintos. La regresión combina el patrón del día de la semana con el cambio general de afluencia a lo largo de las semanas.
+
+### Qué entra
+
+- Cada fila es un día de la zona configurada. Pandas suma los valores de `granted`, donde cada acceso concedido cuenta como uno. Un día con intentos y solo rechazos cuenta como cero. Un día sin registros queda fuera porque se desconoce si hubo actividad. El día de hoy se excluye porque está incompleto.
+- `calendar_features()` convierte el día de la semana a indicadores. `weekday_1`, por ejemplo, vale uno si es martes y cero en otros días. Lunes es la categoría de referencia y tiene todos los indicadores en cero.
+- `weeks` es la diferencia en días desde la primera fecha histórica dividida por siete. Después de catorce días vale 2. El valor puede ser fraccionario.
+
+### Cómo aprende y se evalúa
+
+`LinearRegression` aprende una constante y un peso para cada columna. Hace una suma ponderada de los indicadores y de la tendencia semanal para estimar los accesos del día. Por ejemplo, si la constante fuera 100, el peso de martes fuera 20 y el peso semanal fuera 3, un martes ubicado en la semana 2 daría **100 + 20 + 3 × 2 = 126**. Los pesos del ejemplo son ilustrativos.
+
+El primer 80 % de los días se usa para entrenar y el último 20 % para evaluar. En una serie de 180 días, son 144 y 36 respectivamente. El modelo recibe las fechas de evaluación y predice sus conteos. Recién entonces compara con los conteos observados.
+
+| Métrica | Qué decir |
 | --- | --- |
-| `timestamp` | Se interpreta en UTC. Se crea una columna `local` para obtener la fecha y hora de la zona seleccionada. |
-| `rfidUid` | Identifica la tarjeta y permite agrupar sus intentos. |
-| `granted` | Distingue un acceso concedido de un intento denegado. |
-| `message` | Ayuda a identificar tarjetas desconocidas mediante el texto «tarjeta no reconocida». |
+| MAE | Promedio de los errores absolutos en accesos por día. Si los errores fueron 10 y 20, el MAE es 15. |
+| R² | Compara el error cuadrático del modelo con la variación cuadrática de los valores reales respecto a su media. Puede ser negativo. Si el conteo evaluado es constante, se muestra sin cálculo. |
 
-`clean()` descarta fechas inválidas, registros incompletos y UID vacíos. Después ordena los eventos por fecha. Por ejemplo, un evento del **2 de diciembre de 2026 a las 05:59:59 UTC** pertenece al **1 de diciembre a las 23:59:59 en Ciudad de México**. La conversión se usa al analizar el evento. El timestamp original de Atlas se conserva.
+Después de evaluar, `forecast()` reajusta el modelo con todos los días disponibles. Crea las siete fechas desde mañana, calcula sus dos tipos de variables y predice las siete en una llamada. Redondea las cantidades y les aplica un mínimo de cero. Para entrenar se requieren al menos **28 días completos con intentos**. La capacidad diaria del portal sirve para interpretar el resultado.
 
-Si el historial queda vacío, `train()` lanza `InsufficientData`. En caso de éxito añade la fecha de entrenamiento en UTC, la cantidad de registros válidos y la zona usada.
+## 4. K-Means
 
-## 4. Regresión lineal múltiple paso a paso
+**En sencillo.** Si una tarjeta normalmente hace un intento y de pronto hace muchos intentos denegados, ese comportamiento puede quedar lejos de lo aprendido. El sistema usa esa distancia para señalarlo.
 
-Cada fila de análisis representa un día local. El modelo estima cuántos accesos se conceden durante ese día.
+### Qué entra
 
-1. `forecast()` agrupa los intentos por fecha local. Como `True` suma uno, la suma de `granted` da los accesos concedidos. Un día con denegaciones y sin concedidos vale cero. Si no existe ningún intento registrado, el código omite el día porque desconoce si el sistema estuvo operativo. El día actual también se excluye porque está incompleto.
-2. `forecast_row()` construye las entradas para una fecha. Incluye día de la semana, mes, fin de semana, días transcurridos desde el inicio del historial, promedio de los siete días previos y cantidad del día anterior. Si el día anterior falta, usa el promedio reciente cuando existe.
-3. `fit()` codifica el día de la semana y el mes con `OneHotEncoder`. Esto permite asignar efectos distintos a categorías como martes o noviembre. Lunes y sábado comparten el código base y se distinguen por la variable de fin de semana. El modelo deja fuera las filas sin observaciones recientes y ajusta una `LinearRegression`.
-4. El primer 80 % de los días se destina al ajuste y el último 20 % a la evaluación. `predict()` usa el historial disponible antes del corte y sus propias predicciones como rezagos durante la evaluación. Así, el modelo no conoce los valores reales del periodo que intenta predecir.
-5. Después de calcular las métricas, el código reajusta el modelo con todo el historial elegible. Estima primero el día actual para alimentar los rezagos y muestra solo los **siete días siguientes**. Cada resultado se redondea y se limita a un mínimo de cero.
+`anomaly_windows()` agrupa por UID y por inicio de ventana. Si una tarjeta hace cinco intentos entre las 09:00 y las 09:14 y tres son denegados, la ventana aporta el punto **(5, 3)**. Un intento a las 09:15 pasa a la ventana siguiente. El UID identifica la tarjeta. El modelo recibe dos números por fila.
 
-Por ejemplo, si en los siete días previos se observaron **100**, **120** y **80** accesos en tres fechas, el promedio reciente es **100**. Si ayer se registraron **80**, el rezago es **80**. Estas cifras son dos entradas del modelo. La predicción resulta de combinarlas con el calendario y la tendencia usando coeficientes aprendidos. El mínimo de entrada es de **28 días completos con intentos** y cada ajuste exige al menos **14 filas con historial reciente**.
-
-| Métrica | Cómo explicarla |
+| Eje de la gráfica | Variable |
 | --- | --- |
-| MAE | Error absoluto promedio en accesos diarios. Un MAE de 26.36 se lee como un error promedio de unos 26 accesos en los días evaluados. |
-| RMSE | Error en las mismas unidades que MAE, con mayor peso para los errores grandes. |
-| R² | Mide el ajuste frente a usar una media constante como referencia en la evaluación. Puede ser negativo. Si todos los valores reales del tramo evaluado son iguales, el código deja el valor sin calcular. |
+| Horizontal | Cantidad total de intentos. |
+| Vertical | Cantidad de accesos denegados. |
 
-Los datos de demostración produjeron MAE **26.36**, RMSE **30.10** y R² **0.948** el 2 de diciembre de 2026. Esas cifras describen aquella evaluación sintética. En el portal, la capacidad diaria sirve para mostrar la demanda estimada. El objetivo del modelo sigue siendo el conteo de accesos concedidos, que puede incluir varios de una misma persona.
+### Cómo aprende y decide
 
-## 5. K-Means y alertas paso a paso
+1. `StandardScaler` calcula la media y la desviación con las primeras ventanas, hasta un corte cronológico cercano al 75 %. Se aplica la misma escala al periodo analizado para que una variable no domine la distancia por su magnitud.
+2. `KMeans` utiliza **tres grupos fijos**. Alterna entre asignar cada ventana al centro más cercano y mover los centros al promedio de sus miembros. **Silhouette** mide si los grupos quedaron compactos y separados en una muestra de entrenamiento. El mínimo son 40 ventanas totales, 25 de ajuste y tres combinaciones distintas en el tramo de ajuste.
+3. El umbral es el **percentil 98** de las distancias de las ventanas de entrenamiento a su centro más cercano. Si el percentil es cero, se usa un mínimo técnico para calcular la puntuación. Una ventana es anómala cuando supera el umbral.
+4. La puntuación divide la distancia por el umbral. Por ejemplo, con distancia 3 y umbral 1.5, la puntuación es **2** y su nivel es alto. El nivel medio empieza en 1.35. Los números de grupo identifican los clústeres. Las etiquetas «Tarjeta desconocida» y «Ráfaga de rechazos» describen alertas ya detectadas.
+5. El portal dibuja las dos variables originales. Al pasar el cursor sobre un punto se ve cuántas ventanas comparten esos conteos. Las distancias se calculan con los valores estandarizados.
 
-Cada fila de análisis representa una ventana de 15 minutos por tarjeta. Cinco intentos de la misma tarjeta entre 09:00 y 09:14 forman una fila. Un intento a partir de las 09:15 pertenece a otra ventana.
+Una alerta señala rareza y requiere revisión humana. Silhouette describe los grupos. Validar si las alertas ayudan en una instalación requiere revisar casos reales con contexto.
 
-1. `anomaly_windows()` agrupa por UID e inicio de ventana. Obtiene intentos, concedidos, denegados, intentos con tarjeta desconocida, proporción denegada y tiempo medio entre intentos. Para una ventana de un solo intento usa **900 segundos** como valor convencional porque allí no hay un par del que calcular el tiempo. Representa la hora y el día semanal con seno y coseno para respetar su ciclo. Así, medianoche y las 23:45 quedan cerca en la representación.
-2. `anomalies()` toma un tramo cronológico inicial de aproximadamente el 75 % de las ventanas. Ajusta allí `StandardScaler` para poner las variables en escalas comparables y aplica la misma transformación al periodo completo. El UID sirve para agrupar y localizar la alerta. Las entradas de K-Means son los diez valores numéricos, incluidos los cuatro de calendario cíclico.
-3. El modelo prueba de **2 a 5 grupos**, según cuántos patrones distintos estén disponibles. K-Means asigna cada fila al centro más cercano y recalcula los centros a partir del promedio de los miembros. El código elige la cantidad de grupos con el mejor **Silhouette** en una muestra de entrenamiento. **Inercia** es la suma de las distancias cuadradas de las filas de entrenamiento a sus centros.
-4. Calcula la distancia de cada ventana a su centro y la compara con el percentil **98** de las distancias del tramo de entrenamiento. Una distancia por encima del umbral genera una alerta. La puntuación es la distancia dividida por el umbral. Riesgo **bajo** para una puntuación mayor que uno y menor que 1.35, **medio** desde 1.35 y **alto** desde 2. Se requieren al menos **40 ventanas** en total y **25** antes del corte, además de variedad suficiente.
-5. `explain()` añade un motivo legible. Tres o más intentos de tarjeta desconocida producen esa descripción. Si hay tres o más rechazos, puede mostrar «Ráfaga de rechazos». Para otras alertas utiliza la variable con mayor diferencia respecto al centro. La detección ocurre antes de aplicar estas reglas. `PCA` proyecta una muestra en dos ejes para dibujarla. La alerta se calcula con las variables originales estandarizadas.
+## 5. Datos de demostración y ejecución
 
-**Ejemplo ilustrativo.** Si el umbral es 6 y una ventana queda a distancia 12.6 de su centro, su puntuación es **2.1** y el sistema marca riesgo alto. Una ráfaga de intentos puede explicar el resultado. El número asignado al clúster es solo un identificador y la alerta requiere revisión humana.
+`seed_demo.py` genera actividad con semilla fija y un periodo de 180 días. Usa IDs reproducibles para escribir por lotes en las colecciones de demostración. Atlas ya contiene **62,438 intentos y 200 usuarios simulados**. El entrenamiento utiliza ese historial existente. El módulo de IA nunca escribe en las colecciones de accesos.
 
-En la carga sintética se verificaron **2 clústeres**, Silhouette **0.941** y **1,182 alertas** sobre **59,280 ventanas**. Los resultados del origen real dependen de su propio historial.
-
-## 6. Cómo se generó la demostración
-
-- `generate(end)` recorre **180 días** con semilla **4728**. Varía el volumen por día semanal, concentra actividad en horarios laborales y agrega denegaciones y ráfagas de UID con prefijo `DEMO-X`. `yield` entrega cada evento conforme se genera.
-- `upload(db)` guarda la fecha final en `ai_demo_metadata` al crear la carga. Usa esa misma fecha y la misma semilla en ejecuciones posteriores. Convierte cada hora local a UTC, asigna identificadores deterministas y escribe lotes de **1,000 eventos**. Con `upsert=True`, una ejecución posterior actualiza el registro con el mismo ID o lo crea si faltaba. También guarda **200 usuarios de prueba** en `ai_demo_users`.
-- `verify(db)` consulta Atlas para contar accesos y usuarios, contar las fechas locales distintas y comprobar el periodo. La carga verificada contiene **62,438 accesos**, de los cuales **55,882** fueron concedidos y **6,556** denegados. En el portal se conserva el selector para distinguir el historial sintético del real.
-
-Desde la raíz del repositorio, en PowerShell y con el entorno virtual instalado:
+Desde la raíz del repositorio, con el entorno virtual creado y la URI configurada:
 
 ```powershell
-if (-not $env:MONGODB_URI) { $env:MONGODB_URI = Read-Host -MaskInput 'URI de Atlas' }
+.\.venv\Scripts\python.exe -m unittest discover -s ml -v
 .\.venv\Scripts\python.exe ml/seed_demo.py --verify
-.\.venv\Scripts\python.exe ml/app.py
 ```
 
-El primer comando de Python verifica la carga existente. Para preparar una base nueva o reanudar una carga interrumpida, ejecuta `.\.venv\Scripts\python.exe ml/seed_demo.py` sin `--verify`. La demostración actual ya tiene sus datos cargados.
+En la demostración del **4 de diciembre de 2026**, la regresión obtuvo **MAE 19.06** y **R² 0.965** sobre 36 días evaluados. K-Means obtuvo **Silhouette 0.938** y marcó **179 ventanas** de **59,280** como anómalas. Estas cifras corresponden a datos sintéticos. Si vuelves a entrenar, usa las cifras que muestre el portal.
 
-## 7. Guion de exposición de cinco minutos
+Para ver los modelos, inicia `SentinelcoreApplication` en IntelliJ con `SENTINEL_START_PYTHON=true` y abre **Inteligencia Artificial → Demostración · datos sintéticos**. Si necesitas recalcular el horizonte o incorporar datos nuevos, usa el botón de entrenamiento correspondiente.
 
-1. **Minuto 1 · Arquitectura.** «Spring Boot recibe los intentos y administra el portal. Flask ejecuta los modelos. Ambos usan Atlas y los resultados se guardan por origen». Abre **Inteligencia Artificial** y elige **Demostración · datos sintéticos**.
-2. **Minutos 2 y 3 · Predicción.** Señala una fecha histórica y una futura. «Cada fila de entrenamiento representa un día. Uso calendario y datos anteriores, reservo los últimos días para evaluar y después calculo el pronóstico». Interpreta el MAE en accesos por día.
-3. **Minuto 4 · Anomalías.** Filtra el UID por `DEMO-X` y abre una fila. «La unidad es una tarjeta en 15 minutos. La distancia al centro produce la alerta y esta columna explica el patrón observado».
-4. **Minuto 5 · Alcance.** Cambia entre ambos orígenes. Explica que el modelo proyecta accesos, que las alertas sirven para revisión humana y que Spring Boot sigue validando tarjetas con Flask apagado.
+## 6. Guion breve para exponer con otra persona
 
-| Si preguntan | Respuesta breve |
-| --- | --- |
-| ¿Por qué usar dos modelos? | La regresión estima un número diario a partir de ejemplos históricos. K-Means agrupa comportamientos sin requerir etiquetas de incidentes. |
-| ¿Cómo evitas que el modelo vea el futuro? | Divido los días cronológicamente. En evaluación, uso las predicciones previas para actualizar los rezagos después del corte. |
-| ¿Por qué estandarizar las variables de K-Means? | Porque compara distancias. Una variable medida en segundos podría dominar otra medida como proporción aunque su comportamiento fuera igual de relevante. |
-| ¿Por qué hay dos ejes en la gráfica si hay diez variables? | PCA resume las diez variables en dos ejes para visualizarlas. La distancia que dispara la alerta se calcula en el espacio de las diez variables estandarizadas. |
-| ¿Un pico demuestra una intrusión? | Un pico señala ventanas alejadas de los patrones aprendidos. Un operador revisa el contexto antes de tomar una decisión. |
+1. Una persona sigue un intento desde el ESP32 hasta Atlas. La otra muestra los dos orígenes del portal y explica que la demostración usa datos sintéticos.
+2. Para la regresión, abran `calendar_features()` y `forecast()`. Expliquen qué representa un día, qué entradas usa el modelo y por qué se evalúa con días posteriores al entrenamiento. Lean MAE y R² en pantalla.
+3. Para K-Means, abran `anomaly_windows()` y `anomalies()`. Señalen un punto en la gráfica, lean sus conteos y expliquen la distancia y el umbral. Lean Silhouette y describan una alerta sin presentarla como un incidente confirmado.
+4. Cierren con una mejora medible. Para la regresión, comparen el MAE contra usar el conteo del mismo día de la semana anterior. Para K-Means, revisen alertas junto con un operador para saber cuántas merecen atención.

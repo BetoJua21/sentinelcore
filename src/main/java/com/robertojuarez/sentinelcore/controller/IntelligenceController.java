@@ -17,6 +17,7 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Controller
 @RequestMapping("/intelligence")
@@ -80,8 +81,11 @@ public class IntelligenceController {
             if (result == null || !zone.equals(result.timezone()) || result.trainedAt() == null
                     || result.records() < 1 || result.metrics() == null
                     || ("forecast".equals(kind) && (result.predictions() == null || result.predictions().size() != 7
-                    || result.historical() == null || result.evaluation() == null))
-                    || ("anomalies".equals(kind) && (result.points() == null || result.alerts() == null))) {
+                    || result.historical() == null || result.evaluation() == null
+                    || !result.metrics().keySet().equals(Set.of("MAE", "R²"))))
+                    || ("anomalies".equals(kind) && (result.points() == null || result.alerts() == null
+                    || result.threshold() == null || !Integer.valueOf(3).equals(result.clusters())
+                    || !result.metrics().keySet().equals(Set.of("Silhouette"))))) {
                 return error(HttpStatus.BAD_GATEWAY, "El servicio de IA devolvió un resultado incompleto.");
             }
             if ("POST".equals(request.getMethod())) {
@@ -118,10 +122,10 @@ public class IntelligenceController {
     public record Status(String status) {}
     public record ErrorMessage(String error) {}
     public record Day(String date, int count, Integer actual) {}
-    public record Point(double x, double y, int cluster, boolean anomaly) {}
+    public record Point(int attempts, int denied, int cluster, boolean anomaly, int count) {}
     public record Alert(String timestamp, String uid, String behavior, String explanation, double score, String risk) {}
     public record Result(String trainedAt, int records, String timezone, Map<String, Double> metrics,
                          Integer trainingDays, Integer evaluationDays, List<Day> predictions,
                          List<Day> historical, List<Day> evaluation, Integer trainingWindows,
-                         Integer windows, Integer clusters, List<Alert> alerts, List<Point> points) {}
+                         Integer windows, Integer clusters, Double threshold, List<Alert> alerts, List<Point> points) {}
 }

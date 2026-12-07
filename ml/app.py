@@ -51,7 +51,7 @@ def model(source, kind):
     except (ValueError, ZoneInfoNotFoundError):
         return jsonify(error="Zona horaria inválida."), 400
 
-    key = f"{source}:{kind}:{zone}"
+    key = f"{source}:{kind}:{zone}:simple-v1"
     client, db = connect()
     with client:
         if request.method == "GET":

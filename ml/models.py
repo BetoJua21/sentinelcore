@@ -4,12 +4,9 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
-from sklearn.compose import ColumnTransformer
-from sklearn.decomposition import PCA
 from sklearn.linear_model import LinearRegression
-from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error, silhouette_score
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.metrics import mean_absolute_error, r2_score, silhouette_score
+from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
 SEED = 4728
@@ -23,163 +20,132 @@ def clean(records, zone):
     fields = ["timestamp", "rfidUid", "granted", "message"]
     data = pd.DataFrame.from_records(records, columns=fields)
     data["timestamp"] = pd.to_datetime(data["timestamp"], utc=True, errors="coerce")
-    data = data.dropna(subset=["timestamp", "rfidUid", "granted"]).copy()
-    data = data.loc[data.rfidUid.map(lambda uid: isinstance(uid, str) and bool(uid.strip())).astype(bool)]
-    data = data[data.granted.isin([True, False])].copy()
+    data = data.dropna(subset=["timestamp", "rfidUid", "granted"])
+    valid_uid = data.rfidUid.map(lambda uid: isinstance(uid, str) and bool(uid.strip()))
+    data = data.loc[valid_uid.astype(bool) & data.granted.isin([True, False])].copy()
+    data["granted"] = data.granted.astype(bool)
     data["local"] = data.timestamp.dt.tz_convert(zone)
-    data["unknown"] = ~data.granted.astype(bool) & data.message.astype("string").fillna("").str.contains(
-        "tarjeta no reconocida", case=False, regex=False
-    )
-    return data.sort_values("timestamp")
+    return data
 
 
-def forecast_row(day, known, origin):
-    lag = known.get(day - timedelta(days=1))
-    history = [known[previous] for lag_days in range(1, 8)
-               if (previous := day - timedelta(days=lag_days)) in known]
-    average = float(np.mean(history)) if history else None
-    weekday = day.weekday()
-    return {"weekday": 0 if weekday == 5 else weekday, "month": day.month, "weekend": int(weekday >= 5),
-            "trend": (day - origin).days, "recent": average,
-            "lag": lag if lag is not None else average}
+def calendar_features(days, first_day):
+    weekdays = pd.Categorical([day.weekday() for day in days], categories=range(7))
+    features = pd.get_dummies(weekdays, prefix="weekday", drop_first=True, dtype=int)
+    features["weeks"] = [(day - first_day).days / 7 for day in days]
+    return features
+
+
+def predict_counts(model, features):
+    return np.maximum(0, np.rint(model.predict(features))).astype(int).tolist()
 
 
 def forecast(data, zone):
     today = datetime.now(zone).date()
-    daily = data.assign(day=data.local.dt.date).groupby("day").granted.sum()
-    observed = {day: int(count) for day, count in daily.items() if day < today}
-    if len(observed) < 28:
+    daily = data.groupby(data.local.dt.date).granted.sum()
+    daily = daily.loc[daily.index < today]
+    if len(daily) < 28:
         raise InsufficientData("Se requieren al menos 28 días completos con actividad registrada.")
-    days = sorted(observed)
-    origin = days[0]
+
+    days = daily.index.tolist()
+    features = calendar_features(days, days[0])
     cut = int(len(days) * .8)
-    categorical = ["weekday", "month"]
-    numeric = ["weekend", "trend", "recent", "lag"]
-
-    def fit(training_days):
-        rows = pd.DataFrame(forecast_row(day, observed, origin) for day in training_days)
-        fallback = float(np.mean([observed[day] for day in training_days]))
-        transform = ColumnTransformer(
-            [("calendar", OneHotEncoder(drop="first", handle_unknown="ignore", sparse_output=False), categorical)],
-            remainder="passthrough",
-        )
-        model = make_pipeline(transform, LinearRegression())
-        available = rows["recent"].notna()
-        if available.sum() < 14:
-            raise InsufficientData("Faltan días con actividad suficientemente cercana para calcular rezagos.")
-        targets = pd.Series([observed[d] for d in training_days])
-        model.fit(rows.loc[available, categorical + numeric], targets[available])
-        return model, fallback
-
-    def predict(model, fallback, targets, known):
-        known = dict(known)
-        results = []
-        for day in targets:
-            row = pd.DataFrame([forecast_row(day, known, origin)])[categorical + numeric].fillna(fallback)
-            value = max(0, round(float(model.predict(row)[0])))
-            known[day] = value
-            results.append({"date": day.isoformat(), "count": value})
-        return results
-
-    fit_days, holdout = days[:cut], days[cut:]
-    model, fallback = fit(fit_days)
-    validation = predict(model, fallback, holdout, {day: observed[day] for day in fit_days})
-    expected, predicted = [observed[day] for day in holdout], [row["count"] for row in validation]
-    metrics = {"MAE": float(mean_absolute_error(expected, predicted)),
-               "RMSE": float(root_mean_squared_error(expected, predicted)),
-               "R²": float(r2_score(expected, predicted)) if len(set(expected)) > 1 else None}
-    model, fallback = fit(days)
-    future = predict(model, fallback, [today + timedelta(days=i) for i in range(8)], observed)[1:]
-    return {"metrics": metrics, "trainingDays": len(days), "evaluationDays": len(holdout),
-            "predictions": future, "historical": [
-                {"date": day.isoformat(), "count": observed[day]} for day in days[-60:]
-            ], "evaluation": [{**row, "actual": actual} for row, actual in zip(validation, expected)]}
-
-
-def anomaly_windows(data, zone):
-    data = data.assign(window=data.timestamp.dt.floor("15min"))
-    data["gap"] = data.groupby(["rfidUid", "window"]).timestamp.diff().dt.total_seconds()
-    grouped = data.groupby(["window", "rfidUid"], as_index=False).agg(
-        granted=("granted", "sum"), attempts=("granted", "size"), unknown=("unknown", "sum"),
-        gap=("gap", "mean"),
-    )
-    local = grouped.window.dt.tz_convert(zone)
-    hour = local.dt.hour + local.dt.minute / 60
-    weekday = local.dt.dayofweek
-    grouped = grouped.assign(
-        denied=grouped.attempts - grouped.granted, gap=grouped.gap.fillna(900),
-        denied_ratio=1 - grouped.granted / grouped.attempts,
-        hour_sin=np.sin(hour * np.pi / 12), hour_cos=np.cos(hour * np.pi / 12),
-        week_sin=np.sin(weekday * 2 * np.pi / 7), week_cos=np.cos(weekday * 2 * np.pi / 7),
-    )
-    return grouped
-
-
-def explain(row, differences):
-    if row.unknown >= 3:
-        return "Tarjeta desconocida", f"{row.unknown} intentos con tarjeta no reconocida en 15 minutos."
-    if row.denied >= 3:
-        return "Ráfaga de rechazos", f"{row.denied} rechazos de {row.attempts} intentos en 15 minutos."
-    features = {
-        "attempts": "frecuencia de intentos", "granted": "cantidad de accesos concedidos",
-        "denied": "cantidad de rechazos", "unknown": "cantidad de intentos con tarjeta desconocida",
-        "denied_ratio": "proporción de rechazos", "gap": "tiempo entre intentos",
-        "hour_sin": "hora del día", "hour_cos": "hora del día",
-        "week_sin": "día de la semana", "week_cos": "día de la semana",
+    model = LinearRegression().fit(features.iloc[:cut], daily.iloc[:cut])
+    actual = daily.iloc[cut:].tolist()
+    estimated = predict_counts(model, features.iloc[cut:])
+    metrics = {
+        "MAE": float(mean_absolute_error(actual, estimated)),
+        "R²": float(r2_score(actual, estimated)) if len(set(actual)) > 1 else None,
     }
-    feature = max(differences, key=differences.get)
-    return "Patrón poco frecuente", f"La variable con mayor diferencia respecto al centroide es {features[feature]}."
+
+    model.fit(features, daily)
+    future_days = [today + timedelta(days=offset) for offset in range(1, 8)]
+    future_counts = predict_counts(model, calendar_features(future_days, days[0]))
+    return {
+        "metrics": metrics,
+        "trainingDays": len(days),
+        "evaluationDays": len(actual),
+        "predictions": [{"date": day.isoformat(), "count": count}
+                        for day, count in zip(future_days, future_counts)],
+        "historical": [{"date": day.isoformat(), "count": int(count)}
+                       for day, count in daily.tail(60).items()],
+        "evaluation": [{"date": day.isoformat(), "actual": observed, "count": estimate}
+                       for day, observed, estimate in zip(days[cut:], actual, estimated)],
+    }
+
+
+def anomaly_windows(data):
+    denied = ~data.granted
+    unknown = denied & data.message.astype("string").fillna("").str.contains(
+        "tarjeta no reconocida", case=False, regex=False
+    )
+    return data.assign(window=data.timestamp.dt.floor("15min"), denied=denied, unknown=unknown).groupby(
+        ["window", "rfidUid"], as_index=False
+    ).agg(attempts=("granted", "size"), denied=("denied", "sum"), unknown=("unknown", "sum"))
+
+
+def describe_alert(window, distance, threshold):
+    score = distance / threshold
+    behavior = "Patrón poco frecuente"
+    if window.unknown >= 3:
+        behavior = "Tarjeta desconocida"
+    elif window.denied >= 3:
+        behavior = "Ráfaga de rechazos"
+    return {
+        "timestamp": window.window.isoformat(),
+        "uid": window.rfidUid,
+        "behavior": behavior,
+        "explanation": (f"{window.attempts} intentos y {window.denied} denegados en 15 minutos. "
+                        f"Distancia al centro: {distance:.2f}. Umbral: {threshold:.2f}."),
+        "score": float(score),
+        "risk": "Alto" if score >= 2 else "Medio" if score >= 1.35 else "Bajo",
+    }
+
+
+def measure_silhouette(training, groups):
+    sample = np.random.default_rng(SEED).choice(len(training), min(1800, len(training)), replace=False)
+    labels = groups[sample]
+    if 1 < len(set(labels)) < len(sample):
+        return float(silhouette_score(training[sample], labels))
+    return None
 
 
 @threadpool_limits.wrap(limits=2)
-def anomalies(data, zone):
-    windows = anomaly_windows(data, zone)
+def anomalies(data):
+    windows = anomaly_windows(data)
     if len(windows) < 40:
         raise InsufficientData("Se requieren al menos 40 ventanas con intentos de acceso.")
-    features = ["attempts", "granted", "denied", "unknown", "denied_ratio", "gap",
-                "hour_sin", "hour_cos", "week_sin", "week_cos"]
-    boundary = windows.window.iloc[int(len(windows) * .75)]
-    training = windows.loc[windows.window < boundary, features]
+
+    features = windows[["attempts", "denied"]]
+    cutoff = windows.window.iloc[int(len(windows) * .75)]
+    training = features.loc[windows.window < cutoff]
     if len(training) < 25 or len(training.drop_duplicates()) < 3:
-        raise InsufficientData("Faltan ventanas históricas con patrones variados.")
+        raise InsufficientData("Se requieren al menos 25 ventanas de ajuste y 3 combinaciones distintas.")
+
     scaler = StandardScaler().fit(training)
-    baseline = scaler.transform(training)
-    values = scaler.transform(windows[features])
-    rng = np.random.default_rng(SEED)
-    sample = rng.choice(len(baseline), min(1800, len(baseline)), replace=False)
-    candidates = []
-    for count in range(2, min(5, len(training.drop_duplicates()) - 1) + 1):
-        model = KMeans(n_clusters=count, n_init=10, random_state=SEED).fit(baseline)
-        labels = model.labels_[sample]
-        if 1 < len(set(labels)) < len(sample):
-            candidates.append((float(silhouette_score(baseline[sample], labels)), model))
-    if not candidates:
-        raise InsufficientData("Los datos no permiten evaluar una agrupación estable.")
-    silhouette, model = max(candidates, key=lambda item: item[0])
-    labels = model.predict(values)
-    distances = np.linalg.norm(values - model.cluster_centers_[labels], axis=1)
-    reference = np.linalg.norm(baseline - model.cluster_centers_[model.labels_], axis=1)
-    threshold = max(float(np.quantile(reference, .98)), 1e-6)
-    alerts = []
-    for index in np.flatnonzero(distances > threshold):
-        row = windows.iloc[index]
-        score = float(distances[index] / threshold)
-        differences = dict(zip(features, np.abs(values[index] - model.cluster_centers_[labels[index]])))
-        behavior, explanation = explain(row, differences)
-        alerts.append({"timestamp": row.window.isoformat(), "uid": row.rfidUid, "behavior": behavior,
-                       "explanation": explanation, "score": score,
-                       "risk": "Alto" if score >= 2 else "Medio" if score >= 1.35 else "Bajo"})
-    projection = PCA(n_components=2).fit(baseline)
-    points = rng.choice(len(values), min(1000, len(values)), replace=False)
-    coordinates = projection.transform(values[points])
-    return {"metrics": {"Silhouette": silhouette, "Inercia": float(model.inertia_),
-                        "Umbral de distancia": threshold},
-            "trainingWindows": len(training), "windows": len(windows), "clusters": model.n_clusters,
-            "alerts": alerts[::-1], "points": [
-                {"x": float(x), "y": float(y), "cluster": int(labels[index]),
-                 "anomaly": bool(distances[index] > threshold)}
-                for index, (x, y) in zip(points, coordinates)
-            ]}
+    scaled_training = scaler.transform(training)
+    model = KMeans(n_clusters=3, n_init=10, random_state=SEED).fit(scaled_training)
+    training_distances = model.transform(scaled_training).min(axis=1)
+    threshold = max(float(np.quantile(training_distances, .98)), 1e-6)
+
+    distances_to_centers = model.transform(scaler.transform(features))
+    clusters = distances_to_centers.argmin(axis=1)
+    distances = distances_to_centers.min(axis=1)
+    unusual = distances > threshold
+    alerts = [describe_alert(windows.iloc[index], distances[index], threshold)
+              for index in np.flatnonzero(unusual)[::-1]]
+    points = (features.assign(cluster=clusters, anomaly=unusual)
+              .groupby(["attempts", "denied", "cluster", "anomaly"])
+              .size().reset_index(name="count"))
+
+    return {
+        "metrics": {"Silhouette": measure_silhouette(scaled_training, model.labels_)},
+        "threshold": threshold,
+        "trainingWindows": len(training),
+        "windows": len(windows),
+        "clusters": model.n_clusters,
+        "alerts": alerts,
+        "points": points.to_dict("records"),
+    }
 
 
 def train(records, zone_name, kind):
@@ -187,6 +153,6 @@ def train(records, zone_name, kind):
     data = clean(records, zone)
     if data.empty:
         raise InsufficientData("No hay registros válidos en el origen seleccionado.")
-    result = (forecast if kind == "forecast" else anomalies)(data, zone)
+    result = forecast(data, zone) if kind == "forecast" else anomalies(data)
     return {**result, "trainedAt": datetime.now(timezone.utc).isoformat(), "records": len(data),
             "timezone": zone_name}

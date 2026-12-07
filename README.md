@@ -86,7 +86,7 @@ if (-not $env:MONGODB_URI) { $env:MONGODB_URI = Read-Host -MaskInput 'URI de Atl
 
 1. Inicia Flask y Spring Boot. Abre **Inteligencia Artificial** y elige **Demostración · datos sintéticos**. Puedes consultar el último entrenamiento guardado sin generar datos nuevos.
 2. Pulsa **Entrenar predicción** para actualizar las estimaciones de los siguientes siete días. Explica los puntos históricos, la validación cronológica y la proyección. Muestra cómo la capacidad de Configuración determina la demanda alta (100 % o más), media (desde 70 %) y baja (menos de 70 %).
-3. Pulsa **Entrenar anomalías**. La gráfica de clústeres muestra una proyección bidimensional mediante PCA. La gráfica de alertas muestra su distribución semanal. Usa el filtro de UID con `DEMO-X` para revisar tarjetas desconocidas y filtra por riesgo o fecha.
+3. Pulsa **Entrenar anomalías**. La gráfica de dispersión muestra intentos en el eje X y accesos denegados en el eje Y. La gráfica de alertas muestra su distribución semanal. Usa el filtro de UID con `DEMO-X` para revisar tarjetas desconocidas y filtra por riesgo o fecha.
 4. Cambia a **Registros reales**. Cada origen conserva sus propios resultados. El sistema indica si faltan registros para entrenar.
 
 La [guía de Python para la exposición](docs/guia-python.md) recorre los archivos, los modelos y una demostración de cinco minutos.
@@ -95,20 +95,25 @@ La [guía de Python para la exposición](docs/guia-python.md) recorre los archiv
 
 ### Regresión lineal múltiple
 
-Ajusta una combinación de variables para estimar los accesos **concedidos** por día. Pandas convierte los eventos de UTC a la zona configurada, identifica las fechas con evidencia de actividad y suma los accesos concedidos. Un día con intentos registrados y cero concedidos tiene afluencia cero. Un día sin eventos carece de evidencia operativa y queda fuera del entrenamiento. Se excluye el día actual porque está incompleto.
+Cada fila representa un día local y su objetivo es el total de accesos concedidos. Pandas agrupa por fecha. Si hubo intentos pero ninguno fue concedido, el total es cero. Las fechas sin intentos carecen de evidencia de actividad y el día actual sigue incompleto.
 
-- Variables de calendario: día de la semana y mes codificados como categorías, indicador de fin de semana y tendencia en días. Lunes y sábado comparten la categoría de referencia y se distinguen con el indicador de fin de semana.
-- Variables de historial: promedio observado en los siete días anteriores y rezago de un día. Si falta el día anterior, se usa el promedio reciente cuando existe. Las filas de entrenamiento sin historial reciente se excluyen.
-- Validación: primer 80 % de los días para ajustar el modelo y último 20 % para evaluarlo. Los rezagos de validación y del pronóstico se alimentan con predicciones propias después del corte. Después de medir, el modelo se vuelve a ajustar con todo el historial elegible para pronosticar. Las cantidades estimadas se redondean y tienen un mínimo de cero.
-- **MAE** es el error absoluto medio en accesos por día. **RMSE** penaliza más los errores grandes. **R²** mide el desempeño respecto a una predicción constante basada en la media. Puede ser negativo y queda sin cálculo si todos los días evaluados tienen el mismo valor.
+- Las entradas son el **día de la semana**, codificado con indicadores y lunes como referencia, y las **semanas transcurridas** desde el primer día histórico. El ajuste usa `LinearRegression`.
+- El modelo se ajusta con el primer 80 % de los días y se evalúa con el último 20 %. Las dos métricas son **MAE**, el error absoluto promedio en accesos por día, y **R²**, que compara el ajuste con la media del tramo evaluado.
+- Tras evaluar, se vuelve a ajustar con todo el historial disponible. Para predecir directamente los próximos siete días basta con conocer sus fechas. Las estimaciones se redondean y se limitan a un mínimo de cero.
 
 ### K-Means
 
-Agrupa ventanas de 15 minutos por tarjeta que se parecen entre sí. Usa cantidad de intentos, concedidos, denegados y desconocidos, proporción denegada, intervalo medio entre intentos y codificación cíclica de la hora y el día de la semana. El UID identifica la ventana y queda fuera de las variables del modelo.
+Cada fila representa una tarjeta en una ventana de 15 minutos y tiene dos entradas: **intentos totales** y **accesos denegados**. El UID sirve para agrupar. La información de tarjetas desconocidas permite describir alertas.
 
-- Se ajusta un `StandardScaler` y se comparan modelos de dos a cinco grupos con semilla fija. El ajuste utiliza las primeras ventanas del historial, con un corte cronológico cercano al 75 %. Se aplica el modelo a todo el periodo consultado.
-- **Silhouette** mide qué tan compactos y separados están los grupos y se estima con una muestra reproducible de entrenamiento. **Inercia** suma las distancias cuadradas al centroide en el conjunto de entrenamiento y depende del número de grupos y del tamaño de la muestra.
-- Una ventana genera una alerta si su distancia al centroide más cercano supera el percentil 98 de las distancias de entrenamiento. La puntuación divide esa distancia entre el umbral. El nivel sube a medio desde 1.35 y a alto desde 2. Se usan reglas para explicar patrones detectados. El número del clúster carece de significado de riesgo por sí mismo.
+- `StandardScaler` y `KMeans` con **tres grupos fijos** se ajustan con el tramo cronológico inicial, cercano al 75 %. **Silhouette** describe la separación y compactación en una muestra reproducible de entrenamiento.
+- Una alerta aparece al superar el percentil 98 de las distancias de entrenamiento al centro más cercano. El nivel se obtiene de la distancia dividida por el umbral, con nivel medio desde 1.35 y alto desde 2.
+- La gráfica dibuja los conteos originales. Las ventanas con las mismas coordenadas se muestran juntas y el cursor indica cuántas representan.
+
+Los nuevos resultados se guardan por origen, modelo y zona con el sufijo `simple-v1` en `ai_model_results`. Los resultados anteriores quedan separados. Si todavía no existe una instantánea de esta versión para el origen y zona elegidos, pulsa **Entrenar** para crearla.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s ml -v
+```
 
 ## Límites del prototipo
 

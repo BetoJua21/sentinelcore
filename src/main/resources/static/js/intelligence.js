@@ -105,15 +105,22 @@ function renderAnomalies(data) {
         ["Ventanas analizadas", number.format(data.windows)], ["Grupos", number.format(data.clusters)]
     ]);
     metrics("anomalies", data, `${number.format(data.trainingWindows)} ventanas de entrenamiento`);
-    const palette = ["#14b8a6", "#818cf8", "#fbbf24", "#38bdf8", "#a3e635"];
+    const palette = ["#14b8a6", "#818cf8", "#fbbf24"];
+    const points = data.points.map(point => ({...point, x: point.attempts, y: point.denied}));
     const datasets = Array.from({length: data.clusters}, (_, index) => ({
-        label: `Grupo ${index + 1}`, data: data.points.filter(p => p.cluster === index && !p.anomaly),
-        backgroundColor: palette[index], pointRadius: 2
+        label: `Grupo ${index + 1}`, data: points.filter(p => p.cluster === index && !p.anomaly),
+        backgroundColor: palette[index], pointRadius: 5
     }));
-    datasets.push({label: "Anomalías en la muestra", data: data.points.filter(p => p.anomaly),
-        backgroundColor: "#f87171", pointRadius: 4});
+    datasets.push({label: "Anomalías", data: points.filter(p => p.anomaly),
+        backgroundColor: "#f87171", pointRadius: 5});
     chart("clusters-chart", "scatter", {datasets}, {
-        scales: {x: {title: {display: true, text: "Componente 1"}}, y: {title: {display: true, text: "Componente 2"}}}
+        scales: {
+            x: {min: 0, ticks: {precision: 0}, title: {display: true, text: "Intentos"}},
+            y: {min: 0, ticks: {precision: 0}, title: {display: true, text: "Accesos denegados"}}
+        },
+        plugins: {tooltip: {callbacks: {
+            label: ({raw}) => `${raw.x} intentos · ${raw.y} denegados · ${number.format(raw.count)} ventanas`
+        }}}
     });
     filterAlerts();
 }
